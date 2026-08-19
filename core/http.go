@@ -109,15 +109,7 @@ func (h *HttpServer) preview(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *HttpServer) send(t string, data interface{}) {
-	jsonData, err := json.Marshal(map[string]interface{}{
-		"type": t,
-		"data": data,
-	})
-	if err != nil {
-		fmt.Println("Error converting map to JSON:", err)
-		return
-	}
-	runtime.EventsEmit(appOnce.ctx, "event", string(jsonData))
+	runtime.EventsEmit(appOnce.ctx, t, data)
 }
 
 func (h *HttpServer) writeJson(w http.ResponseWriter, data *ResponseData) {
