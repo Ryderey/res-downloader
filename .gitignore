@@ -31,3 +31,6 @@ release
 package-lock.json
 yarn.lock
 pnpm-lock.yaml
+
+# bundled ffmpeg binary (>100MB, not for git)
+electron/res/win/ffmpeg/

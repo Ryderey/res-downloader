@@ -57,8 +57,13 @@ const filteredData = computed(() => {
 
 const isInitApp = ref(false)
 const isSetProxy = ref(false)
+const autoMp3 = ref<boolean>(!!localStorageCache.get("auto-mp3"))
 
-const multipleTableRef = ref<InstanceType<typeof ElTable>>()
+const handleAutoMp3Change = (v: boolean) => {
+  localStorageCache.set("auto-mp3", v, -1)
+}
+
+const multipleTableRef = ref<any>()
 const multipleSelection = ref<resData[]>([])
 const loading = ref()
 const resType = ref(["all"])
@@ -197,6 +202,7 @@ const handleBatchDown = async () => {
       data: Object.assign({}, item),
       save_path: save_dir,
       quality: quality,
+      auto_mp3: autoMp3.value,
     })
 
     if (downRes !== false) {
@@ -230,6 +236,7 @@ const handleDown = (index: number, row: any) => {
     data: Object.assign({}, tableData.value[index]),
     save_path: save_dir,
     quality: quality,
+    auto_mp3: autoMp3.value,
   }).then((res) => {
     if (res !== false) {
       tableData.value[index].progress_bar = "100%"
@@ -387,6 +394,7 @@ el-container.container
       el-icon
         Delete
       p 清空列表
+    el-checkbox(v-model="autoMp3" @change="handleAutoMp3Change") 下载视频后自动转MP3(删除原视频)
     el-select(
       v-model="resType"
       multiple

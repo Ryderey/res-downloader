@@ -9,11 +9,31 @@ import fs from "fs"
 import urlTool from "url";
 import {closeProxy, setProxy} from "./setProxy";
 import path from 'path'
+import {execFile} from 'child_process'
 
 let win: BrowserWindow
 let previewWin: BrowserWindow
 
 const aria2RpcClient = new Aria2RPC()
+
+const ffmpegPath = () => path.join(app.isPackaged ? process.resourcesPath : app.getAppPath(),
+    'electron', 'res', 'win', 'ffmpeg', 'ffmpeg.exe')
+
+const convertToMp3 = (file: string): Promise<string | null> => {
+    if (process.platform !== 'win32' || !/\.mp4$/i.test(file)) return Promise.resolve(null)
+    const mp3 = file.replace(/\.mp4$/i, '.mp3')
+    return new Promise((resolve) => {
+        execFile(ffmpegPath(), ['-y', '-i', file, '-vn', '-acodec', 'libmp3lame', '-q:a', '2', mp3],
+            {windowsHide: true}, (err) => {
+                if (err || !fs.existsSync(mp3)) {
+                    resolve(null)
+                    return
+                }
+                fs.unlink(file, () => {})
+                resolve(mp3)
+            })
+    })
+}
 
 export default function initIPC() {
     ipcMain.handle('invoke_app_is_init', async (event, arg) => {
@@ -98,7 +118,7 @@ export default function initIPC() {
         return {is_file: res, fileName: `${save_path}/${fileName}.mp4`}
     })
 
-    ipcMain.handle('invoke_down_file', async (event, {data, save_path, quality}) => {
+    ipcMain.handle('invoke_down_file', async (event, {data, save_path, quality, auto_mp3}) => {
         let down_url = data.url
         if (!down_url) {
             return new Promise((resolve, reject) => {
@@ -145,7 +165,7 @@ export default function initIPC() {
                 let progressIntervalId = null
                 // // 开始定时查询下载进度
                 progressIntervalId = setInterval(() => {
-                    aria2RpcClient.tellStatus(currentGid).then((status) => {
+                    aria2RpcClient.tellStatus(currentGid).then(async (status) => {
                         if (status.result.status !== "complete") {
                             const progress = aria2RpcClient.calculateDownloadProgress(status.result.bitfield)
                             win?.webContents.send('on_down_file_schedule', {schedule: `已下载${progress}%`})
@@ -153,17 +173,36 @@ export default function initIPC() {
                             clearInterval(progressIntervalId);
                             if (data.decode_key) {
                                 win?.webContents.send('on_down_file_schedule', {schedule: `开始解密`})
-                                decodeWxFile(save_path_file, data.decode_key, save_path_file.replace(".mp4", "_wx.mp4")).then((res) => {
+                                decodeWxFile(save_path_file, data.decode_key, save_path_file.replace(".mp4", "_wx.mp4")).then(async (res) => {
                                     fs.unlink(save_path_file, (err) => {
                                     })
+                                    if (auto_mp3 && res?.fullFileName) {
+                                        win?.webContents.send('on_down_file_schedule', {schedule: `正在转换MP3`})
+                                        const mp3File = await convertToMp3(res.fullFileName)
+                                        if (mp3File) {
+                                            resolve({fullFileName: mp3File})
+                                            return
+                                        }
+                                        win?.webContents.send('on_down_file_schedule', {schedule: `MP3转换失败，保留原视频`})
+                                    }
                                     resolve(res)
                                 }).catch((error) => {
                                     console.log("err:", error)
                                     resolve(false);
                                 })
                             } else {
+                                let finalFile = save_path_file
+                                if (auto_mp3) {
+                                    win?.webContents.send('on_down_file_schedule', {schedule: `正在转换MP3`})
+                                    const mp3File = await convertToMp3(save_path_file)
+                                    if (mp3File) {
+                                        finalFile = mp3File
+                                    } else {
+                                        win?.webContents.send('on_down_file_schedule', {schedule: `MP3转换失败，保留原视频`})
+                                    }
+                                }
                                 resolve({
-                                    fullFileName: save_path_file,
+                                    fullFileName: finalFile,
                                 })
                             }
                         }
